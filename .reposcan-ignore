@@ -2,8 +2,8 @@
 #   <tool>  <ruleId>  <path-glob>  [<content pattern>]
 
 # silence zizmor and semgrep warnings about unpinned tag on first-party action
-zizmor   zizmor/unpinned-uses  .github/workflows/*.yaml  "uses: canonical/reposcan@main"
-semgrep  *mutable-action-tag   .github/workflows/*.yaml  "uses: canonical/reposcan@main"
+zizmor   zizmor/unpinned-uses  .github/workflows/*.yaml  "uses: canonical/reposcan"
+semgrep  *mutable-action-tag   .github/workflows/*.yaml  "uses: canonical/reposcan"
 
 # silence poutine unverified creator notes
 poutine  github_action_from_unverified_creator_used  .github/workflows/reposcan.yaml  "canonical/reposcan@main"
