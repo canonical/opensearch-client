@@ -24,7 +24,7 @@ jobs:
           fetch-depth: 0 # full history so the secrets scan (history mode) has commits
           persist-credentials: false
 
-      - uses: canonical/reposcan@main
+      - uses: canonical/reposcan@fix/suppressions
         with:
           fail-on: warning
           pr-comment: true
