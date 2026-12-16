@@ -51,7 +51,7 @@ packages = ["src/opensearch_client"]
 
 [tool.uv]
 required-version = ">=0.13.4"
-# Ignore releases newer than 7 days; see README for urgent fixes.
+# Ignore releases newer than 7 days; see docs/contributing.md for urgent fixes.
 exclude-newer = "7 days"
 
 

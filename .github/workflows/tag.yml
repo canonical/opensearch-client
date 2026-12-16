@@ -1,0 +1,72 @@
+name: tag
+
+on:
+  push:
+    branches: [main]
+    paths: [pyproject.toml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tag
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          fetch-tags: true
+          persist-credentials: false
+
+      - name: Tag a new version
+        shell: python
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          import json
+          import os
+          import subprocess
+          import sys
+          import tomllib
+
+          with open("pyproject.toml", "rb") as f:
+              version = tomllib.load(f)["project"]["version"]
+          tag = f"v{version}"
+
+          result = subprocess.run(
+              ["git", "rev-parse", "-q", "--verify", f"refs/tags/{tag}"],
+              stdout=subprocess.DEVNULL,
+          )
+          if result.returncode == 0:
+              print(f"No tag needed: {tag} already exists.")
+              sys.exit(0)
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          result = subprocess.run(
+              [
+                  "gh", "api", f"repos/{repo}/git/tags",
+                  "-f", f"tag={tag}",
+                  "-f", f"message={version}",
+                  "-f", f"object={os.environ['GITHUB_SHA']}",
+                  "-f", "type=commit",
+              ],
+              stdout=subprocess.PIPE,
+              text=True,
+              check=True,
+          )
+          tag_object = json.loads(result.stdout)["sha"]
+          subprocess.run(
+              [
+                  "gh", "api", f"repos/{repo}/git/refs",
+                  "-f", f"ref=refs/tags/{tag}",
+                  "-f", f"sha={tag_object}",
+                  "--silent",
+              ],
+              check=True,
+          )
