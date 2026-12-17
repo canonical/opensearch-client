@@ -5,7 +5,7 @@
 
 import json
 from collections.abc import Iterable
-from typing import Any, NamedTuple
+from typing import Any, Literal, NamedTuple
 
 from opensearch_client.jdbc import rows_from_sql_response
 from opensearch_client.result import Failure, OpensearchResult, Success
@@ -809,19 +809,55 @@ class OpensearchClient:
             )
         return Success(True)
 
-    def list_indices(self, pattern: str = "*") -> OpensearchResult[list[str]]:
+    def list_indices(
+        self,
+        pattern: str = "*",
+        *,
+        sort_by: Literal["name", "created"] = "name",
+        descending: bool = False,
+        with_docs_after: str | None = None,
+        time_field: str = "@timestamp",
+    ) -> OpensearchResult[list[str]]:
         """List the names of indices matching a pattern, sorted.
 
         Args:
             pattern (str): an index-name pattern (wildcards allowed); defaults to all.
+            sort_by (str): ``name`` sorts by index name, ``created`` by the date
+                each index was created.
+            descending (bool): sort in descending order instead of ascending.
+            with_docs_after (str | None): keep only the indices holding at least
+                one document whose ``time_field`` is later than this date. It
+                takes any date a range query accepts, including date math such
+                as ``now-1d``. None keeps every index.
+            time_field (str): the date field that ``with_docs_after`` checks.
 
         Returns:
-            The matching index names, sorted.
+            The matching index names, sorted, or a failure.
         """
-        res = self.get(f"_cat/indices/{pattern}?h=index&format=json")
+        res = self.get(f"_cat/indices/{pattern}?h=index,creation.date&format=json")
         if not res:
             return res
-        return Success(sorted(row["index"] for row in res.data))
+        rows = res.data
+        if with_docs_after is not None and rows:
+            # Up to one bucket for each index the pattern matches.
+            query = {
+                "size": 0,
+                "query": {"range": {time_field: {"gt": with_docs_after}}},
+                "aggs": {"indices": {"terms": {"field": "_index", "size": len(rows)}}},
+            }
+            search_res = self.search_raw(query, pattern)
+            if not search_res:
+                return search_res
+            buckets = search_res.data["aggregations"]["indices"]["buckets"]
+            recent = {bucket["key"] for bucket in buckets}
+            rows = [row for row in rows if row["index"] in recent]
+        if sort_by == "created":
+            rows = sorted(
+                rows, key=lambda row: int(row["creation.date"]), reverse=descending
+            )
+        else:
+            rows = sorted(rows, key=lambda row: row["index"], reverse=descending)
+        return Success([row["index"] for row in rows])
 
     def get_alias(self, name: str) -> OpensearchResult[dict[str, Any]]:
         """Get the indices holding an alias (``GET _alias/<name>``, with wildcards)."""

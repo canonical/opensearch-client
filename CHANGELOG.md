@@ -13,6 +13,9 @@
   hold an alias.
 - `OpensearchClient.health` and `os-cli cluster health` report the cluster's
   health.
+- `OpensearchClient.list_indices` takes options to sort by creation date, sort
+  in descending order, and keep only the indices with a document newer than a
+  date.
 
 ### Changed
 
