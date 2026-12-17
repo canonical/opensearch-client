@@ -5,6 +5,7 @@
 
 import json
 from typing import Any
+from unittest.mock import MagicMock
 
 from opensearch_client.client import (
     BulkItem,
@@ -125,6 +126,36 @@ def test_list_indices_extracts_and_sorts_names() -> None:
     rows = [{"index": "b-2"}, {"index": "a-1"}]
     got = OpensearchClient(FakeTransport(Success(rows))).list_indices("x-*")
     assert got.data == ["a-1", "b-2"]
+
+
+def test_list_indices_sorts_by_creation_date_descending() -> None:
+    rows = [
+        {"index": "a", "creation.date": "2000"},
+        {"index": "b", "creation.date": "3000"},
+        {"index": "c", "creation.date": "1000"},
+    ]
+    client = OpensearchClient(FakeTransport(Success(rows)))
+    got = client.list_indices("*", sort_by="created", descending=True)
+    assert got.data == ["b", "a", "c"]
+
+
+def test_list_indices_keeps_indices_with_docs_after_the_date() -> None:
+    rows = [{"index": "logs-1"}, {"index": "logs-2"}, {"index": "logs-3"}]
+    aggregations = {"indices": {"buckets": [{"key": "logs-3"}, {"key": "logs-1"}]}}
+    request = MagicMock(
+        side_effect=[Success(rows), Success({"aggregations": aggregations})]
+    )
+
+    got = OpensearchClient(MagicMock(request=request)).list_indices(
+        "logs-*", with_docs_after="2026-12-01", time_field="event.ingested"
+    )
+
+    assert got.data == ["logs-1", "logs-3"]
+    method, path, encoded = request.call_args_list[1].args
+    assert (method, path) == ("POST", "logs-*/_search")
+    body = json.loads(encoded)
+    assert body["query"] == {"range": {"event.ingested": {"gt": "2026-12-01"}}}
+    assert body["aggs"]["indices"]["terms"] == {"field": "_index", "size": 3}
 
 
 def test_pack_batches_bounds_by_bytes() -> None:

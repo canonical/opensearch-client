@@ -175,6 +175,26 @@ def test_index_lifecycle_helpers() -> None:
         assert _client.index_exists(index).data is False
 
 
+def test_list_indices_sorts_by_creation_and_filters_by_recent_documents() -> None:
+    prefix = _unique("opensearch_client-func-listing")
+    older = f"{prefix}-b"  # created first, but sorts after "-a" by name
+    newer = f"{prefix}-a"
+    with _temporary_indices(older, newer):
+        assert _client.create_index({}, index=older).ok
+        assert _client.create_index({}, index=newer).ok
+        old_doc = {"@timestamp": "2026-01-01T00:00:00Z"}
+        new_doc = {"@timestamp": "2026-12-01T00:00:00Z"}
+        assert _client.index_document(old_doc, index=older, refresh=True).ok
+        assert _client.index_document(new_doc, index=newer, refresh=True).ok
+
+        by_creation = _client.list_indices(f"{prefix}-*", sort_by="created")
+        assert by_creation.data == [older, newer]
+        recent = _client.list_indices(
+            f"{prefix}-*", with_docs_after="2026-06-01T00:00:00Z"
+        )
+        assert recent.data == [newer]
+
+
 def test_bulk_indexes_documents_across_batches() -> None:
     index = _unique("opensearch_client-func-bulk")
     with _temporary_indices(index):
