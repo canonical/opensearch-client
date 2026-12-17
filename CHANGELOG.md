@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.3 - 2026-12-17
+
 ### Added
 
 - `OpensearchLogHandler`, a `logging` handler that indexes log records in
