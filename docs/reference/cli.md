@@ -36,8 +36,8 @@ os-cli --insecure query sql "SELECT rule.level FROM logs-* LIMIT 5"
 
 ## Output format
 
-Every command that prints data takes `--format`, one of `yaml` (the default),
-`json`, `csv`, or `tsv`:
+Every command that prints data takes `--format`, one of `yaml` (the default for
+most commands), `json`, `csv`, `tsv`, or `table`:
 
 ```sh
 os-cli query sql "SELECT client_ip FROM logs-*" --format json | jq '.[].client_ip'
@@ -45,11 +45,12 @@ os-cli query sql "SELECT client_ip FROM logs-*" --format csv > stack.csv
 os-cli query sql "SELECT client_ip FROM logs-*" --format tsv | column -t
 ```
 
-The tabular formats (`csv`, `tsv`) render one record per row. Nested objects
-become dotted column names (`source.ip`), and the header is the union of every
-record's keys, with a blank cell where a record lacks one. A list value is
-written into its cell as JSON. A result that is a single object (such as
-`cluster versions` or a triage summary) is rendered as a one-row table.
+The tabular formats (`csv`, `tsv`, `table`) render one record per row. `table`
+pads the columns with spaces to line them up. Nested objects become dotted
+column names (`source.ip`), and the header is the union of every record's keys,
+with a blank cell where a record lacks one. A list value is written into its
+cell as JSON. A result that is a single object (such as `cluster versions` or a
+triage summary) is rendered as a one-row table.
 
 ## Time scoping
 

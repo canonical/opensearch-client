@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- `--format table` prints aligned columns.
+
 ## 0.1.3 - 2026-12-17
 
 ### Added
