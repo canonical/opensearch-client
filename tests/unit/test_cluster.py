@@ -11,6 +11,33 @@ from helpers import RecordingTransport, run_cli
 from opensearch_client.cli import cluster
 
 
+def test_disk_usage_prints_a_table_in_readable_units_by_default() -> None:
+    gib = 1024**3
+    rows = [
+        {
+            "node": "n1",
+            "disk.used": "512",
+            "disk.avail": "1536",
+            "disk.total": "2048",
+            "disk.percent": "25",
+        },
+        {
+            "node": "n2",
+            "disk.used": str(3 * gib),
+            "disk.avail": str(gib),
+            "disk.total": str(4 * gib),
+            "disk.percent": "75",
+        },
+    ]
+    output = run_cli(cluster, "cluster", ["disk-usage"], RecordingTransport(rows))
+    assert output.splitlines() == [
+        "node     disk.used  disk.avail  disk.total  disk.percent",
+        "n1       512 B      1.5 KiB     2.0 KiB     25",
+        "n2       3.0 GiB    1.0 GiB     4.0 GiB     75",
+        "cluster  3.0 GiB    1.0 GiB     4.0 GiB     75",
+    ]
+
+
 def test_delete_template_dry_run_reports_patterns_without_deleting() -> None:
     template = {"name": "t", "index_template": {"index_patterns": ["a-*", "b-*"]}}
     transport = RecordingTransport({"index_templates": [template]})

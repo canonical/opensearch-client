@@ -122,6 +122,58 @@ def test_ensure_index_creates_a_missing_index_and_reports_failures() -> None:
         assert transport.calls == requests, label
 
 
+def test_get_disk_usage_reports_each_node_and_their_sum() -> None:
+    rows = [
+        {
+            "node": "n2",
+            "disk.used": "300",
+            "disk.avail": "700",
+            "disk.total": "1000",
+            "disk.percent": "30",
+        },
+        {"node": "UNASSIGNED", "disk.total": None},
+        {
+            "node": "n1",
+            "disk.used": "100",
+            "disk.avail": "900",
+            "disk.total": "1000",
+            "disk.percent": "10",
+        },
+    ]
+    transport = FakeTransport(Success(rows))
+
+    got = OpensearchClient(transport).get_disk_usage()
+
+    assert transport.calls[0][1] == (
+        "_cat/allocation?h=node,disk.used,disk.avail,disk.total,disk.percent"
+        "&bytes=b&format=json"
+    )
+    assert got.data == {
+        "cluster": {
+            "disk.used": 400,
+            "disk.avail": 1600,
+            "disk.total": 2000,
+            "disk.percent": 20,
+        },
+        "nodes": [
+            {
+                "node": "n1",
+                "disk.used": 100,
+                "disk.avail": 900,
+                "disk.total": 1000,
+                "disk.percent": 10,
+            },
+            {
+                "node": "n2",
+                "disk.used": 300,
+                "disk.avail": 700,
+                "disk.total": 1000,
+                "disk.percent": 30,
+            },
+        ],
+    }
+
+
 def test_list_indices_extracts_and_sorts_names() -> None:
     rows = [{"index": "b-2"}, {"index": "a-1"}]
     got = OpensearchClient(FakeTransport(Success(rows))).list_indices("x-*")

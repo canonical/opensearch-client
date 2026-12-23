@@ -12,6 +12,7 @@ from opensearch_client.cli.diagnostics import diagnose
 from opensearch_client.cli.io import (
     add_format_argument,
     emit,
+    format_bytes,
     parse_json_object,
     render,
     resolve_source,
@@ -37,6 +38,11 @@ def add_subparser(  # noqa: PLR0915  # ignore too many statements
 
     health = operations.add_parser("health", help="show OpenSearch health status")
     add_format_argument(health)
+
+    disk_usage = operations.add_parser(
+        "disk-usage", help="show disk usage for the cluster and each data node"
+    )
+    add_format_argument(disk_usage, default="table")
 
     versions = operations.add_parser(
         "versions", help="show OpenSearch and installed-plugin versions"
@@ -234,6 +240,30 @@ def get_versions(client: OpensearchClient) -> dict[str, Any]:
     return versions
 
 
+def build_disk_usage_rows(usage: dict[str, Any]) -> list[dict[str, str]]:
+    """Lay out disk usage as table rows: one per node, then one for the cluster.
+
+    Args:
+        usage (dict[str, Any]): the data from ``OpensearchClient.get_disk_usage``.
+
+    Returns:
+        The rows, with sizes in readable units.
+    """
+    entries = [*usage["nodes"], {"node": "cluster", **usage["cluster"]}]
+    rows = []
+    for entry in entries:
+        rows.append(
+            {
+                "node": entry["node"],
+                "disk.used": format_bytes(entry["disk.used"]),
+                "disk.avail": format_bytes(entry["disk.avail"]),
+                "disk.total": format_bytes(entry["disk.total"]),
+                "disk.percent": str(entry["disk.percent"]),
+            }
+        )
+    return rows
+
+
 def run(  # noqa: PLR0912, PLR0915  # ignore too many branches and too many statements
     args: Namespace, client: OpensearchClient
 ) -> None:
@@ -249,6 +279,12 @@ def run(  # noqa: PLR0912, PLR0915  # ignore too many branches and too many stat
             print(render(health.data, args.format))
         else:
             logging.error("Failed: %s", health.reason)
+    if args.operation == "disk-usage":
+        result = diagnose(client.get_disk_usage())
+        if result and args.format == "table":
+            print(render(build_disk_usage_rows(result.data), args.format))
+        else:
+            emit(result, "Disk usage", args.format)
     if args.operation == "versions":
         print(render(get_versions(client), args.format))
     elif args.operation == "pipeline":

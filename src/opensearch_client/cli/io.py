@@ -322,3 +322,22 @@ def emit(result: OpensearchResult[Any], label: str, fmt: str) -> None:
         logging.error("%s failed: %s", label, result.reason)
         sys.exit(1)
     print(render(result.data, fmt))
+
+
+def format_bytes(count: int) -> str:
+    """Format a byte count with a binary unit (B, KiB, MiB, GiB, TiB, or PiB).
+
+    Args:
+        count (int): the number of bytes.
+
+    Returns:
+        The count with its unit, e.g. ``512 B`` or ``12.4 GiB``.
+    """
+    if count < 1024:
+        return f"{count} B"
+    size = count / 1024
+    for unit in ("KiB", "MiB", "GiB", "TiB"):
+        if size < 1024:
+            return f"{size:.1f} {unit}"
+        size = size / 1024
+    return f"{size:.1f} PiB"

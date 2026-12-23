@@ -332,6 +332,52 @@ class OpensearchClient:
             return res
         return Success({p.get("component"): p.get("version") for p in res.data})
 
+    def get_disk_usage(self) -> OpensearchResult[dict[str, Any]]:
+        """Return the disk usage of the cluster and of each data node.
+
+        The figures come from ``_cat/allocation``. The cluster's byte counts are
+        the sums of the nodes' counts, and its ``disk.percent`` is calculated
+        from those sums.
+
+        Note: A disk shared between nodes is counted for each.
+
+        Returns:
+            A ``cluster`` entry and a ``nodes`` list, each with ``disk.used``,
+            ``disk.avail``, and ``disk.total`` in bytes and ``disk.percent``, or
+            a failure.
+        """
+        res = self.get(
+            "_cat/allocation?h=node,disk.used,disk.avail,disk.total,disk.percent"
+            "&bytes=b&format=json"
+        )
+        if not res:
+            return res
+        nodes = []
+        for row in res.data:
+            # The UNASSIGNED row has no disk figures, and nor does a node that
+            # hasn't reported them yet.
+            if row.get("disk.total") is None:
+                continue
+            nodes.append(
+                {
+                    "node": row["node"],
+                    "disk.used": int(row["disk.used"]),
+                    "disk.avail": int(row["disk.avail"]),
+                    "disk.total": int(row["disk.total"]),
+                    "disk.percent": int(row["disk.percent"]),
+                }
+            )
+        nodes.sort(key=lambda node: node["node"])
+        used = sum(node["disk.used"] for node in nodes)
+        total = sum(node["disk.total"] for node in nodes)
+        cluster = {
+            "disk.used": used,
+            "disk.avail": sum(node["disk.avail"] for node in nodes),
+            "disk.total": total,
+            "disk.percent": round(100 * used / total) if total else 0,
+        }
+        return Success({"cluster": cluster, "nodes": nodes})
+
     # -- writes / admin ---------------------------------------------------
 
     def _send_bulk(

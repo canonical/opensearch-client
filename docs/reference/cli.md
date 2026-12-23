@@ -213,6 +213,19 @@ the OpenSearch and installed-plugin versions:
 os-cli cluster versions
 ```
 
+`disk-usage` reports the used, available, and total disk space, and the
+percentage used, for each data node and for the cluster. The cluster's sizes are
+the sums of the nodes' sizes. The output defaults to `table`, with sizes in
+binary units such as MiB and GiB. In other formats, the sizes are presented in
+bytes.
+
+```sh
+os-cli cluster disk-usage
+os-cli cluster disk-usage --format json
+```
+
+Note: A disk shared by multiple nodes will be counted for each.
+
 `pipeline` shows ingest pipelines (all, or one by name), and `set pipeline`
 creates or replaces one from a JSON definition read from `SOURCE` (`@PATH`, `-`,
 or literal).
