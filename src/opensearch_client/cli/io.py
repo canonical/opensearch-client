@@ -9,6 +9,7 @@ import logging
 import re
 import sys
 from argparse import ArgumentParser, Namespace
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from io import StringIO
 from typing import Any
@@ -17,7 +18,7 @@ import yaml
 
 from opensearch_client.result import OpensearchResult
 
-FORMATS = ("yaml", "json", "csv", "tsv")
+FORMATS = ("yaml", "json", "csv", "tsv", "table")
 DEFAULT_FORMAT = "yaml"
 
 DEFAULT_TIME_FIELD = "@timestamp"
@@ -27,17 +28,18 @@ _OFFSET = re.compile(r"^-(\d+)([smhdw])$")
 _UNIT_SECONDS = {"s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}
 
 
-def add_format_argument(parser: ArgumentParser) -> None:
-    """Add the shared ``--format`` option (yaml/json/csv/tsv, default yaml).
+def add_format_argument(parser: ArgumentParser, default: str = DEFAULT_FORMAT) -> None:
+    """Add the shared ``--format`` option, one of ``FORMATS``.
 
     Args:
         parser (ArgumentParser): the parser to add the option to.
+        default (str): the format used when ``--format`` isn't given.
     """
     parser.add_argument(
         "--format",
         choices=FORMATS,
-        default=DEFAULT_FORMAT,
-        help="output format for data printed to stdout (default: yaml)",
+        default=default,
+        help=f"output format for data printed to stdout (default: {default})",
     )
 
 
@@ -189,7 +191,7 @@ def _flatten(record: dict[str, Any], prefix: str = "") -> dict[str, Any]:
 
 
 def _cell(value: Any) -> str:
-    """Render a single flattened value for a csv/tsv cell.
+    """Render a single flattened value for a csv, tsv, or table cell.
 
     Args:
         value (Any): the value to render.
@@ -204,32 +206,82 @@ def _cell(value: Any) -> str:
     return str(value)
 
 
-def _delimited(data: Any, delimiter: str) -> str:
-    """Render data as delimited text: one row per record, dotted union columns.
+@dataclass(frozen=True)
+class _Table:
+    """Records laid out as rows of cell text, one row per record.
 
-    Args:
-        data (Any): a record or a list of records.
-        delimiter (str): the column separator.
-
-    Returns:
-        The delimited text, without a trailing newline.
+    Attributes:
+        columns (list[str]): the column names.
+        rows (list[list[str]]): the cells of each row, in column order.
     """
-    records = data if isinstance(data, list) else [data]
-    flat_rows: list[dict[str, Any]] = []
-    columns: dict[str, None] = {}
-    for record in records:
-        row = record if isinstance(record, dict) else {"value": record}
-        flat = _flatten(row)
-        flat_rows.append(flat)
-        for column in flat:
-            columns.setdefault(column, None)
 
-    buffer = StringIO()
-    writer = csv.writer(buffer, delimiter=delimiter, lineterminator="\n")
-    writer.writerow(list(columns))
-    for flat in flat_rows:
-        writer.writerow([_cell(flat.get(column)) for column in columns])
-    return buffer.getvalue().rstrip("\n")
+    columns: list[str]
+    rows: list[list[str]]
+
+    @classmethod
+    def from_records(cls, data: Any) -> "_Table":
+        """Build a table from a record or a list of records.
+
+        Nested objects are flattened into dotted keys. A column is created for
+        each key appearing in one or more records.
+
+        Args:
+            data (Any): a record or a list of records.
+
+        Returns:
+            The table.
+        """
+        records = data if isinstance(data, list) else [data]
+        flat_records: list[dict[str, Any]] = []
+        columns: list[str] = []
+        for record in records:
+            if isinstance(record, dict):
+                flat_record = _flatten(record)
+            else:
+                flat_record = {"value": record}
+            flat_records.append(flat_record)
+            for key in flat_record:
+                if key not in columns:
+                    columns.append(key)
+
+        rows: list[list[str]] = []
+        for flat_record in flat_records:
+            row = []
+            for column in columns:
+                row.append(_cell(flat_record.get(column)))
+            rows.append(row)
+        return cls(columns=columns, rows=rows)
+
+    def render_delimited(self, delimiter: str) -> str:
+        """Render the table as delimited text, without a trailing newline.
+
+        Args:
+            delimiter (str): the column separator.
+
+        Returns:
+            The delimited text.
+        """
+        buffer = StringIO()
+        writer = csv.writer(buffer, delimiter=delimiter, lineterminator="\n")
+        writer.writerow(self.columns)
+        writer.writerows(self.rows)
+        return buffer.getvalue().rstrip("\n")
+
+    def render_aligned(self) -> str:
+        """Render the table as columns padded with spaces, without a trailing newline.
+
+        Returns:
+            The table text.
+        """
+        widths = [len(name) for name in self.columns]
+        for row in self.rows:
+            for index, cell in enumerate(row):
+                widths[index] = max(widths[index], len(cell))
+        lines = []
+        for row in [self.columns, *self.rows]:
+            padded = [cell.ljust(width) for cell, width in zip(row, widths)]
+            lines.append("  ".join(padded).rstrip())
+        return "\n".join(lines)
 
 
 def render(data: Any, fmt: str) -> str:
@@ -250,9 +302,11 @@ def render(data: Any, fmt: str) -> str:
     if fmt == "json":
         return json.dumps(data, indent=2, default=str)
     if fmt == "csv":
-        return _delimited(data, ",")
+        return _Table.from_records(data).render_delimited(",")
     if fmt == "tsv":
-        return _delimited(data, "\t")
+        return _Table.from_records(data).render_delimited("\t")
+    if fmt == "table":
+        return _Table.from_records(data).render_aligned()
     raise ValueError(f"unknown format: {fmt!r}")
 
 
@@ -268,3 +322,22 @@ def emit(result: OpensearchResult[Any], label: str, fmt: str) -> None:
         logging.error("%s failed: %s", label, result.reason)
         sys.exit(1)
     print(render(result.data, fmt))
+
+
+def format_bytes(count: int) -> str:
+    """Format a byte count with a binary unit (B, KiB, MiB, GiB, TiB, or PiB).
+
+    Args:
+        count (int): the number of bytes.
+
+    Returns:
+        The count with its unit, e.g. ``512 B`` or ``12.4 GiB``.
+    """
+    if count < 1024:
+        return f"{count} B"
+    size = count / 1024
+    for unit in ("KiB", "MiB", "GiB", "TiB"):
+        if size < 1024:
+            return f"{size:.1f} {unit}"
+        size = size / 1024
+    return f"{size:.1f} PiB"

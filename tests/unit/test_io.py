@@ -127,3 +127,8 @@ def test_csv_puts_bare_scalars_under_a_value_column() -> None:
 
 def test_tsv_uses_tabs() -> None:
     assert render([{"a": 1, "b": 2}], "tsv") == "a\tb\n1\t2"
+
+
+def test_table_pads_each_column_to_its_widest_cell() -> None:
+    rows = [{"name": "a", "n": 1}, {"name": "b", "n": 12345}]
+    assert render(rows, "table") == "name  n\na     1\nb     12345"

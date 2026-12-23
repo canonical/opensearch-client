@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Added
+
+- `OpensearchClient.get_disk_usage` and `os-cli cluster disk-usage` report the
+  disk usage of the cluster and of each data node.
+- `--format table` prints aligned columns.
+
 ## 0.1.3 - 2026-12-17
 
 ### Added
